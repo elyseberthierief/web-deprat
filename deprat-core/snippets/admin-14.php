@@ -465,7 +465,17 @@ add_action( 'admin_footer', function () {
           }
           statusAction(data.revision_pending ? 'dpr-modifie' : 'dpr-envoye', 'devis');
         });
-        document.getElementById('deprat-opui-send-invoice').addEventListener('click',()=>statusAction('dpr-facture','facture'));
+        const sendInvoice = document.getElementById('deprat-opui-send-invoice');
+        const uploadInvoice = invoice.querySelector('.deprat-pdf-bouton');
+        if (uploadInvoice) {
+          uploadInvoice.hidden = true;
+          uploadInvoice.style.display = 'none';
+          invoice.addEventListener('deprat-upload-start', () => { sendInvoice.disabled = true; });
+          invoice.addEventListener('deprat-upload-end', () => { sendInvoice.disabled = false; });
+          sendInvoice.addEventListener('click', () => uploadInvoice.click());
+        } else {
+          sendInvoice.disabled = true;
+        }
         const finish = document.getElementById('deprat-opui-finish');
         if(finish)finish.addEventListener('click',()=>statusAction('dpr-termine',null));
         document.getElementById('deprat-opui-add-note').addEventListener('click',()=>{

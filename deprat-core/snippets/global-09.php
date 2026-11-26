@@ -467,7 +467,7 @@ function deprat_pdf_cle_privee() {
 }
 
 // V7.5 : enregistrer le devis = le transmettre au client immédiatement (et envoyer une notification).
-// Le PDF de facture reste en dépôt séparé et n'est jamais envoyé automatiquement.
+// La facture est déposée et publiée par une action ADV explicite unique.
 // Interface ADV : deux pièces jointes DISTINCTES + preuve de validation.
 // Les devis V6 continuent d'utiliser _deprat_pdf_fichier / _deprat_pdf_nom.
 add_action( 'woocommerce_admin_order_data_after_order_details', function ( $commande ) {
@@ -512,14 +512,13 @@ add_action( 'woocommerce_admin_order_data_after_order_details', function ( $comm
             echo '<p>La facture peut être ajoutée après acceptation du devis par le client.</p>';
         } else {
             echo '<input type="file" accept="application/pdf,.pdf" class="deprat-pdf-fichier" style="max-width:100%"> ';
-            echo '<button class="button deprat-pdf-bouton" type="button">' . ( $est_devis ? ( 'oui' === $commande->get_meta( '_deprat_revision_en_attente', true ) ? 'Envoyer le devis modifié' : 'Envoyer le devis' ) : 'Enregistrer la facture PDF' ) . '</button>';
-            if ( ! $est_devis ) {
-                echo '<p style="color:#64748b;font-size:12px">Après téléversement, choisir « Envoyer la facture » puis mettre à jour la commande. La facture n’est pas envoyée par ce bouton.</p>';
-            }
+        }
+        if ( ! $bloque && ( ! $verrouille || ! $est_devis ) ) {
+            echo '<button class="button deprat-pdf-bouton" type="button">' . ( $est_devis ? ( 'oui' === $commande->get_meta( '_deprat_revision_en_attente', true ) ? 'Envoyer le devis modifié' : 'Envoyer le devis' ) : 'Envoyer la facture au client' ) . '</button>';
             echo '<p class="deprat-pdf-resultat" role="status" aria-live="polite"></p>';
         }
         echo '</section>';
-        if ( ! $verrouille && ! $bloque ) {
+        if ( ! $bloque && ( ! $verrouille || ! $est_devis ) ) {
             $script = <<<'JS'
 (function(){
   const bloc = document.getElementById(__BLOCK_ID__);
@@ -528,21 +527,33 @@ add_action( 'woocommerce_admin_order_data_after_order_details', function ( $comm
   const fichier = bloc.querySelector('.deprat-pdf-fichier');
   const resultat = bloc.querySelector('.deprat-pdf-resultat');
   bouton.addEventListener('click', async function(){
-    if (!fichier.files.length) { resultat.textContent = 'Sélectionnez un PDF.'; return; }
-    if (__TYPE__ === 'devis' && !window.confirm('Enregistrer ce devis et le transmettre maintenant au client ? Une notification e-mail sera déclenchée.')) return;
+    const selection = fichier?.files?.[0];
+    const facture = __TYPE__ === 'facture';
+    if (!selection && (!facture || !bloc.querySelector('.deprat-pdf-lien a'))) { resultat.textContent = 'Sélectionnez un PDF.'; return; }
+    if (!window.confirm(facture ? 'Envoyer la facture au client maintenant ?' : 'Enregistrer ce devis et le transmettre maintenant au client ? Une notification e-mail sera déclenchée.')) return;
     bouton.disabled = true;
     bloc.dispatchEvent(new CustomEvent('deprat-upload-start'));
-    resultat.textContent = 'Enregistrement du document…';
+    resultat.textContent = facture ? 'Envoi de la facture…' : 'Enregistrement du document…';
     const donnees = new FormData();
     donnees.append('action','deprat_pdf_upload');
     donnees.append('order_id',__ORDER_ID__);
     donnees.append('security',__NONCE__);
     donnees.append('type',__TYPE__);
-    donnees.append('pdf',fichier.files[0]);
+    if (selection) donnees.append('pdf',selection);
     try {
       const reponse = await fetch(__AJAX_URL__,{method:'POST',credentials:'same-origin',body:donnees});
       const retour = await reponse.json();
-      if (!reponse.ok || !retour.success) throw new Error(retour.data?.message || 'Échec du dépôt.');
+      if (!reponse.ok || !retour.success) {
+        if (facture && retour.data?.saved && fichier) fichier.value = '';
+        if (facture && retour.data?.view_url) {
+          bloc.querySelector('.deprat-pdf-nom').textContent = retour.data.name;
+          const lien = document.createElement('a');
+          lien.className = 'button'; lien.target = '_blank'; lien.rel = 'noopener noreferrer';
+          lien.href = retour.data.view_url; lien.textContent = 'Consulter la facture';
+          bloc.querySelector('.deprat-pdf-lien').replaceChildren(lien);
+        }
+        throw new Error(retour.data?.message || 'Échec du dépôt.');
+      }
       bloc.querySelector('.deprat-pdf-nom').textContent = retour.data.name;
       bloc.querySelector('.deprat-pdf-lien').innerHTML = '';
       const a = document.createElement('a');
@@ -551,9 +562,9 @@ add_action( 'woocommerce_admin_order_data_after_order_details', function ( $comm
       a.textContent = __TYPE__ === 'devis' ? 'Consulter le devis' : 'Consulter la facture';
       bloc.querySelector('.deprat-pdf-lien').appendChild(a);
       resultat.textContent = retour.data.auto_sent
-        ? '✓ Devis publié dans l’espace client. Notification soumise au système d’envoi. Actualisation…'
-        : '✓ Document enregistré. Pour la facture, choisissez « Envoyer la facture » et enregistrez.';
-      fichier.value = '';
+        ? (facture ? '✓ Facture disponible. Notification remise au système mail. Actualisation…' : '✓ Devis publié dans l’espace client. Notification soumise au système d’envoi. Actualisation…')
+        : '✓ Document enregistré.';
+      if (fichier) fichier.value = '';
       if (retour.data.auto_sent) { window.setTimeout(function(){ window.location.reload(); }, 800); }
     } catch (e) { resultat.textContent='Erreur : '+e.message; }
     finally {
@@ -635,6 +646,9 @@ add_action( 'wp_ajax_deprat_pdf_upload', function () {
     }
     if ( 'facture' === $type && ! $accord ) {
         wp_send_json_error( array( 'message' => 'Attendez la validation du devis avant d’ajouter la facture.' ), 409 );
+    }
+    if ( 'facture' === $type && ! isset( $_FILES['pdf'] ) ) {
+        deprat_facture_reponse_envoi_v7( $commande );
     }
     if ( 'facture' === $type && $commande->get_meta( '_deprat_facture_envoyee_le', true ) ) {
         wp_send_json_error( array( 'message' => 'Facture déjà envoyée : document verrouillé.' ), 409 );
@@ -721,7 +735,10 @@ add_action( 'wp_ajax_deprat_pdf_upload', function () {
 
     // Un seul clic ADV : dépôt du devis + changement réel de statut WooCommerce.
     // Le hook woocommerce_order_status_changed existant notifie ensuite le client.
-    // La facture ne suit PAS ce chemin : publication seulement après accord du client.
+    // Pour la facture, l'action explicite publie et notifie une seule fois.
+    if ( 'facture' === $type ) {
+        deprat_facture_reponse_envoi_v7( $commande );
+    }
     $auto_sent = false;
     if ( 'devis' === $type ) {
         $revision = 'oui' === $commande->get_meta( '_deprat_revision_en_attente', true );
@@ -959,11 +976,12 @@ add_action( 'woocommerce_order_status_changed', function ( $id, $ancien, $nouvea
         : 'ERREUR : notification du devis non remise au système mail.', 0 );
 }, 10, 4 );
 
-// Envoi de la facture : date/heure UTC figées, publication client et e-mail HTML.
-add_action( 'woocommerce_order_status_changed', function ( $id, $ancien, $nouveau, $commande ) {
-    if ( ! empty( $GLOBALS['deprat_status_correction'] ) ||
-         ! $commande instanceof WC_Order || 'oui' !== $commande->get_meta( '_deprat_demande', true ) ||
-         'dpr-facture' !== $nouveau || $commande->get_status() !== $nouveau ) { return; }
+// Notification réutilisable, y compris en cas de renvoi explicite sans transition.
+function deprat_notifier_facture_v7( $commande ) {
+    $id = $commande->get_id();
+    if ( ! $commande->get_meta( '_deprat_devis_accepte_le', true ) ||
+         ! in_array( $commande->get_status(), array( 'dpr-facture', 'dpr-termine' ), true ) ||
+         false === deprat_facture_contenu_prive_v7( $commande ) ) { return false; }
     if ( ! $commande->get_meta( '_deprat_facture_envoyee_le', true ) ) {
         $commande->update_meta_data( '_deprat_facture_envoyee_le', gmdate( 'Y-m-d H:i:s' ) );
         $commande->save_meta_data();
@@ -981,7 +999,48 @@ add_action( 'woocommerce_order_status_changed', function ( $id, $ancien, $nouvea
         'Votre facture est disponible', $corps, 'facture disponible #' . $id );
     $commande->add_order_note( ( $ok ? 'Notification facture mise en file d’envoi pour le client.' : 'ERREUR : notification facture non remise au système mail.' )
         . ' Mise à disposition le ' . deprat_date_utc_v7( $commande->get_meta( '_deprat_facture_envoyee_le', true ) ) . '.', 0 );
+    return $ok;
+}
+
+// Les changements de statut manuels gardent leur comportement habituel.
+add_action( 'woocommerce_order_status_changed', function ( $id, $ancien, $nouveau, $commande ) {
+    if ( ! empty( $GLOBALS['deprat_status_correction'] ) ||
+         ! empty( $GLOBALS['deprat_facture_envoi_explicite'] ) ||
+         ! $commande instanceof WC_Order || 'oui' !== $commande->get_meta( '_deprat_demande', true ) ||
+         'dpr-facture' !== $nouveau || $commande->get_status() !== $nouveau ) { return; }
+    deprat_notifier_facture_v7( $commande );
 }, 10, 4 );
+
+// Appelé exclusivement depuis l'AJAX ADV après contrôle des droits et du nonce.
+function deprat_facture_reponse_envoi_v7( $commande ) {
+    if ( ! $commande->get_meta( '_deprat_devis_accepte_le', true ) ||
+         false === deprat_facture_contenu_prive_v7( $commande ) ) {
+        wp_send_json_error( array( 'message' => 'Un devis accepté et un PDF de facture lisible sont requis.' ), 409 );
+    }
+    $resultat = array(
+        'saved' => true,
+        'name' => (string) $commande->get_meta( '_deprat_facture_pdf_nom', true ),
+        'view_url' => deprat_lien_document_v7( $commande, 'facture' ),
+    );
+    if ( ! in_array( $commande->get_status(), array( 'dpr-facture', 'dpr-termine' ), true ) ) {
+        // Empêcher le hook de notifier une seconde fois pendant cette transition.
+        $GLOBALS['deprat_facture_envoi_explicite'] = true;
+        try {
+            $commande->update_status( 'dpr-facture', 'Service ADV : facture publiée.', true );
+        } finally {
+            unset( $GLOBALS['deprat_facture_envoi_explicite'] );
+        }
+        $commande = wc_get_order( $commande->get_id() );
+        if ( ! $commande instanceof WC_Order || 'dpr-facture' !== $commande->get_status() ) {
+            wp_send_json_error( array_merge( $resultat, array( 'message' => 'PDF enregistré, mais changement de statut impossible. Actualisez et réessayez.' ) ), 409 );
+        }
+    }
+    if ( ! deprat_notifier_facture_v7( $commande ) ) {
+        wp_send_json_error( array_merge( $resultat, array( 'message' => 'Facture disponible, mais notification e-mail non remise au système mail. Actualisez la fiche puis réessayez.' ) ), 500 );
+    }
+    $resultat['auto_sent'] = true;
+    wp_send_json_success( $resultat );
+}
 
 // 6 ter. Demande de modification par le client (avant acceptation seulement).
 // Retour à « En cours de traitement » ; l'ancien devis est masqué au client,
