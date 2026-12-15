@@ -145,26 +145,27 @@ add_action( 'admin_enqueue_scripts', static function () {
         'deprat-admin-navigation',
         plugins_url( 'assets/css/admin-navigation.css', dirname( __DIR__ ) . '/deprat-core.php' ),
         array(),
-        '0.1.78'
+        '0.1.79'
     );
+    wp_add_inline_style( 'deprat-admin-navigation', '.deprat-admin-menu .space-glb > a{background:linear-gradient(110deg,#277f79,#165752)}' );
     wp_enqueue_script(
         'deprat-admin-navigation',
         plugins_url( 'assets/js/admin-navigation.js', dirname( __DIR__ ) . '/deprat-core.php' ),
         array(),
-        '0.1.78',
+        '0.1.79',
         true
     );
     wp_enqueue_style(
         'deprat-admin-screen-polish',
         plugins_url( 'assets/css/admin-screen-polish.css', dirname( __DIR__ ) . '/deprat-core.php' ),
         array( 'deprat-admin-navigation' ),
-        '0.1.78'
+        '0.1.79'
     );
     wp_enqueue_script(
         'deprat-admin-screen-polish',
         plugins_url( 'assets/js/admin-screen-polish.js', dirname( __DIR__ ) . '/deprat-core.php' ),
         array( 'deprat-admin-navigation' ),
-        '0.1.78',
+        '0.1.79',
         true
     );
     wp_add_inline_script(
