@@ -16,6 +16,11 @@ add_action( 'admin_enqueue_scripts', static function ( $hook ) {
     wp_enqueue_script( 'deprat-model-viewer', 'https://ajax.googleapis.com/ajax/libs/model-viewer/4.4.0/model-viewer.min.js', array(), '4.4.0', true );
 } );
 
+add_action( 'admin_head-toplevel_page_deprat-glb-manager', static function () {
+    if ( ! current_user_can( 'manage_options' ) ) { return; }
+    echo '<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.175.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.175.0/examples/jsm/"}}</script>' . "\n";
+} );
+
 function deprat_admin_glb_manager_page() {
     if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'Accès réservé à l’administration.' ); }
     $models = new WP_Query( array(
@@ -50,6 +55,7 @@ function deprat_admin_glb_manager_page() {
                         </select></label>
                         <label>Exposition <input id="dglb-exposure" type="range" min="0.25" max="1.5" step="0.05" value="0.65" aria-label="Exposition du modèle"><output id="dglb-exposure-value">0,65</output></label>
                         <button type="button" class="button" id="dglb-compare" aria-pressed="false">Comparer (0)</button>
+                        <button type="button" class="button button-primary" id="dglb-advanced-toggle" aria-pressed="false" disabled>Réglages avancés</button>
                         <button type="button" class="button" id="dglb-fullscreen">Plein écran</button>
                     </div>
                     <div class="dglb-stage" id="dglb-stage">
@@ -57,6 +63,53 @@ function deprat_admin_glb_manager_page() {
                         <model-viewer id="dglb-viewer" hidden alt="Aperçu du modèle GLB" camera-controls
                             environment-image="neutral" tone-mapping="aces" exposure="0.65" shadow-intensity="0.65" shadow-softness="0.7" camera-orbit="35deg 70deg 120%" interaction-prompt="none" touch-action="pan-y"></model-viewer>
                         <div id="dglb-comparison" hidden></div>
+                        <div id="dglb-advanced-stage" hidden></div>
+                    </div>
+                    <div id="dglb-advanced-panel" hidden>
+                        <div class="dglb-advanced-header"><strong>Réglages de visualisation</strong>
+                            <label>Préréglage <select id="dga-preset"><option value="custom">Personnalisé</option><option value="studio">Studio équilibré</option><option value="white">Plastique blanc</option><option value="metal">Métal</option><option value="technical">Technique</option></select></label>
+                            <button type="button" class="button" id="dga-default">Réglages d’origine</button>
+                        </div>
+                        <div class="dglb-advanced-groups">
+                            <details open><summary>Affichage</summary>
+                                <label><input id="dga-bg" type="color" value="#a9b5c3"> Couleur de fond</label>
+                                <label><input id="dga-sky" type="checkbox"> Afficher l’environnement</label>
+                                <label><input id="dga-auto" type="checkbox"> Rotation automatique</label>
+                                <label><input id="dga-wire" type="checkbox"> Maillage (wireframe)</label>
+                                <label><input id="dga-skeleton" type="checkbox"> Squelette (si présent)</label>
+                                <label><input id="dga-grid" type="checkbox"> Grille au sol</label>
+                                <label><input id="dga-pan" type="checkbox" checked> Déplacement dans le plan écran</label>
+                                <label>Taille des points <input id="dga-point" type="range" min="1" max="10" step="1" value="1"><output></output></label>
+                            </details>
+                            <details open><summary>Éclairage</summary>
+                                <label>Environnement <select id="dga-env"><option value="studio">Studio</option><option value="none">Aucun</option></select></label>
+                                <label>Intensité environnement <input id="dga-env-int" type="range" min="0" max="3" step="0.05" value="0.8"><output></output></label>
+                                <label>Gestion des tons <select id="dga-tone"><option value="neutral">Neutral</option><option value="aces">ACES</option><option value="linear">Linéaire</option><option value="agx">AgX</option><option value="reinhard">Reinhard</option><option value="none">Aucune</option></select></label>
+                                <label>Exposition (EV) <input id="dga-ev" type="range" min="-4" max="4" step="0.1" value="-0.5"><output></output></label>
+                                <label><input id="dga-punctual" type="checkbox" checked> Lumières du GLB</label>
+                                <label>Ambiante <input id="dga-ambient" type="range" min="0" max="3" step="0.05" value="0.3"><output></output></label>
+                                <label><input id="dga-ambient-color" type="color" value="#ffffff"> Couleur ambiante</label>
+                                <label>Directionnelle <input id="dga-direct" type="range" min="0" max="6" step="0.05" value="2"><output></output></label>
+                                <label><input id="dga-direct-color" type="color" value="#ffffff"> Couleur directionnelle</label>
+                                <label>Angle lumière <input id="dga-azimuth" type="range" min="-180" max="180" step="5" value="45"><output></output></label>
+                                <label>Hauteur lumière <input id="dga-elevation" type="range" min="5" max="90" step="5" value="55"><output></output></label>
+                            </details>
+                            <details><summary>Matériaux (aperçu)</summary>
+                                <label><input id="dga-material" type="checkbox"> Ajuster les matériaux</label>
+                                <label>Rugosité <input id="dga-rough" type="range" min="0" max="1" step="0.05" value="0.5"><output></output></label>
+                                <label>Métallicité <input id="dga-metal" type="range" min="0" max="1" step="0.05" value="0"><output></output></label>
+                                <small>Les textures restent présentes. Aucun fichier n’est modifié.</small>
+                            </details>
+                            <details><summary>Caméra</summary>
+                                <label>Vue <select id="dga-camera"><option value="iso">Perspective libre</option><option value="front">Face</option><option value="back">Arrière</option><option value="left">Gauche</option><option value="right">Droite</option><option value="top">Dessus</option><option value="bottom">Dessous</option></select></label>
+                                <label>Champ de vision <input id="dga-fov" type="range" min="15" max="80" step="1" value="40"><output></output></label>
+                                <button type="button" class="button" id="dga-reset-camera">Recentrer</button>
+                            </details>
+                            <details><summary>Performance</summary>
+                                <label>Résolution <select id="dga-quality"><option value="1">Standard</option><option value="2">Haute (2× max.)</option><option value="0.75">Économique</option></select></label>
+                                <small id="dga-stats"></small>
+                            </details>
+                        </div>
                     </div>
                     <p class="dglb-status" id="dglb-status" role="status" aria-live="polite">Aucun modèle ouvert.</p>
                 </div>
@@ -131,6 +184,20 @@ function deprat_admin_glb_manager_page() {
     .dglb-compare-cell model-viewer{flex:1;min-height:0;height:100%}
     .dglb-thumb-renderer{position:fixed;top:0;left:0;width:160px;height:160px;opacity:0.01;pointer-events:none;z-index:-1}
     #dglb-exposure{width:95px}
+    #dglb-advanced-stage{position:absolute;inset:0}
+    #dglb-advanced-stage[hidden],#dglb-advanced-panel[hidden]{display:none}
+    #dglb-advanced-stage canvas{display:block;width:100%;height:100%;touch-action:none}
+    #dglb-viewport.is-advanced #dglb-viewer{visibility:hidden}
+    #dglb-viewport.is-advanced .dglb-toolbar>label,#dglb-viewport.is-advanced #dglb-reset{display:none}
+    #dglb-advanced-panel{background:#f3f6f9;border:1px solid #d5e0e9;border-radius:10px;padding:12px;margin-top:12px}
+    .dglb-advanced-header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+    .dglb-advanced-groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+    .dglb-advanced-groups details{background:#fff;border:1px solid #dce4ec;border-radius:7px;padding:8px;align-self:start}
+    .dglb-advanced-groups summary{font-weight:600;cursor:pointer;margin-bottom:8px}
+    .dglb-advanced-groups label{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:7px 0}
+    .dglb-advanced-groups input[type=range]{width:90px;max-width:100%;margin-left:auto}
+    .dglb-advanced-groups output{min-width:30px;text-align:right;font-variant-numeric:tabular-nums}
+    #dglb-viewport:fullscreen #dglb-advanced-panel{max-height:35vh;overflow:auto}
     .dglb-item[hidden],#dglb-pagination[hidden]{display:none}
     .dglb-item small{color:#596574}
 
@@ -178,9 +245,11 @@ function deprat_admin_glb_manager_page() {
             if(item){report('Chargement : '+item.name+'…');viewer.setAttribute('src',item.url);}
             else{report('Aucun modèle ouvert.');}
             updateCompare();markActive();
+            viewport.dispatchEvent(new CustomEvent('dglb-source',{detail:item?{url:item.url,name:item.name}:null}));
         }
         function showComparison(){
             if(selected.size<2){showSingle(active||Array.from(selected)[0]);return;}
+            viewport.dispatchEvent(new CustomEvent('dglb-source',{detail:null}));
             comparing=true;viewer.hidden=true;viewer.removeAttribute('src');placeholder.hidden=true;comparison.hidden=false;
             comparison.replaceChildren();
             selected.forEach(function(item){
@@ -300,8 +369,8 @@ function deprat_admin_glb_manager_page() {
         previous.addEventListener('click',function(){page--;filterModels();});
         next.addEventListener('click',function(){page++;filterModels();});
         compare.addEventListener('click',function(){if(comparing){showSingle(active||Array.from(selected)[0]);}else{showComparison();}});
-        viewer.addEventListener('load',function(){if(active&&!comparing){controls(true);report(active.name+' — modèle chargé.');}});
-        viewer.addEventListener('error',function(){if(active&&!comparing){controls(false);report('Impossible d’afficher '+active.name+'.');}});
+        viewer.addEventListener('load',function(){if(active&&!comparing){controls(true);if(!viewport.classList.contains('is-advanced')){report(active.name+' — modèle chargé.');}}});
+        viewer.addEventListener('error',function(){if(active&&!comparing){controls(false);if(!viewport.classList.contains('is-advanced')){report('Impossible d’afficher '+active.name+'.');}}});
         reset.addEventListener('click',function(){
             currentViewers().forEach(function(model){model.cameraOrbit='35deg 70deg 120%';model.cameraTarget='auto auto auto';model.fieldOfView='auto';
                 if(typeof model.jumpCameraToGoal==='function'){model.jumpCameraToGoal();}});
@@ -320,6 +389,163 @@ function deprat_admin_glb_manager_page() {
         window.addEventListener('load',function(){if(!customElements.get('model-viewer')){report('La visionneuse 3D n’a pas pu se charger. Vérifiez la connexion.');}});
         customElements.whenDefined('model-viewer').then(function(){void pumpThumbs();});
         updateCompare();filterModels();
+    }());
+    </script>
+
+    <script>
+    (function(){
+        'use strict';
+        var id=function(s){return document.getElementById(s);}, viewport=id('dglb-viewport'), host=id('dglb-advanced-stage'),
+            panel=id('dglb-advanced-panel'), toggle=id('dglb-advanced-toggle'), status=id('dglb-status');
+        var source=null, enabled=false, generation=0, engine=null, loading=null;
+        var defaults={bg:'#a9b5c3',sky:false,auto:false,wire:false,skeleton:false,grid:false,pan:true,point:1,env:'studio','env-int':0.8,tone:'neutral',ev:-0.5,punctual:true,ambient:0.3,'ambient-color':'#ffffff',direct:2,'direct-color':'#ffffff',azimuth:45,elevation:55,material:false,rough:0.5,metal:0,camera:'iso',fov:40,quality:1};
+        var presets={studio:{},white:{bg:'#7e8d9f',ev:-1.1,tone:'neutral','env-int':0.65,direct:2.5,ambient:0.25,azimuth:65},metal:{bg:'#536171',ev:-0.2,'env-int':1.4,direct:1.2},technical:{bg:'#dce4eb',env:'none',tone:'linear',ev:-0.7,direct:2.5,ambient:0.5,grid:true}};
+        function read(k){var el=id('dga-'+k);return el.type==='checkbox'?el.checked:el.type==='range'?Number(el.value):el.value;}
+        function set(k,v){var el=id('dga-'+k);if(el.type==='checkbox'){el.checked=v;}else{el.value=v;}}
+        function outputs(){panel.querySelectorAll('input[type=range]').forEach(function(el){var out=el.parentElement.querySelector('output');if(out){out.textContent=el.value;}});}
+        function report(s){status.textContent=s;}
+        function makeEngine(T,OrbitControls,GLTFLoader,DRACOLoader,RoomEnvironment,KTX2Loader,MeshoptDecoder){
+            var renderer=new T.WebGLRenderer({antialias:true,alpha:false});
+            renderer.outputColorSpace=T.SRGBColorSpace;
+            host.append(renderer.domElement);
+            var scene=new T.Scene(), camera=new T.PerspectiveCamera(40,1,0.001,10000);
+            var controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;
+            var ambient=new T.AmbientLight(0xffffff,0.3), direct=new T.DirectionalLight(0xffffff,2);
+            scene.add(ambient,direct,direct.target);
+            var pmrem=new T.PMREMGenerator(renderer), room=new RoomEnvironment();
+            var env=pmrem.fromScene(room,0.04);room.dispose();pmrem.dispose();
+            var loader=new GLTFLoader(),draco=new DRACOLoader(),ktx=new KTX2Loader();
+            draco.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.175.0/examples/jsm/libs/draco/gltf/');
+            ktx.setTranscoderPath('https://cdn.jsdelivr.net/npm/three@0.175.0/examples/jsm/libs/basis/').detectSupport(renderer);
+            loader.setDRACOLoader(draco).setKTX2Loader(ktx).setMeshoptDecoder(MeshoptDecoder);
+            var root=null,grid=null,helpers=[],original=new Map(),lights=[],center=new T.Vector3(),radius=1,request=0,disposed=false;
+            var embedded=[],cameraSelect=id('dga-camera');
+            var tones={neutral:T.NeutralToneMapping,aces:T.ACESFilmicToneMapping,linear:T.LinearToneMapping,agx:T.AgXToneMapping,reinhard:T.ReinhardToneMapping,none:T.NoToneMapping};
+            function disposeRoot(obj){
+                if(!obj){return;}
+                var materials=new Set(),geometries=new Set(),textures=new Set(),skeletons=new Set();
+                obj.traverse(function(o){if(o.geometry){geometries.add(o.geometry);}if(o.skeleton){skeletons.add(o.skeleton);}if(o.material){(Array.isArray(o.material)?o.material:[o.material]).forEach(function(m){materials.add(m);Object.values(m).forEach(function(v){if(v&&v.isTexture){textures.add(v);}});});}});
+                skeletons.forEach(function(s){s.dispose();});geometries.forEach(function(g){g.dispose();});materials.forEach(function(m){m.dispose();});textures.forEach(function(t){t.dispose();});
+            }
+            function clear(){
+                helpers.forEach(function(h){scene.remove(h);h.dispose();});helpers=[];
+                if(grid){scene.remove(grid);grid.geometry.dispose();grid.material.dispose();grid=null;}
+                if(root){scene.remove(root);disposeRoot(root);root=null;}original.clear();lights=[];
+                embedded=[];Array.from(cameraSelect.querySelectorAll('option[data-embedded]')).forEach(function(o){o.remove();});
+                if(cameraSelect.value===''){cameraSelect.value='iso';}
+            }
+            function resize(){
+                if(!enabled||!host.clientWidth||!host.clientHeight){return;}
+                renderer.setPixelRatio(Math.min(Number(read('quality')),window.devicePixelRatio||1));
+                renderer.setSize(host.clientWidth,host.clientHeight,false);
+                camera.aspect=host.clientWidth/host.clientHeight;camera.updateProjectionMatrix();
+            }
+            var observer=new ResizeObserver(resize);observer.observe(host);
+            function frame(){
+                if(!enabled||disposed){return;}
+                controls.update();renderer.render(scene,camera);
+            }
+            function activate(){resize();renderer.setAnimationLoop(frame);}
+            function pause(){renderer.setAnimationLoop(null);}
+            function resetCamera(){
+                var view=read('camera'),dirs={iso:[1,0.7,1],front:[0,0,1],back:[0,0,-1],left:[-1,0,0],right:[1,0,0],top:[0,1,0.0001],bottom:[0,-1,0.0001]};
+                camera.fov=Number(read('fov'));camera.up.set(0,1,0);
+                if(view.indexOf('embedded-')===0&&embedded[Number(view.slice(9))]){
+                    var cam=embedded[Number(view.slice(9))];
+                    cam.getWorldPosition(camera.position);cam.getWorldQuaternion(camera.quaternion);
+                    if(cam.isPerspectiveCamera){camera.fov=cam.fov;set('fov',cam.fov);outputs();}
+                    controls.target.copy(camera.position).add(new T.Vector3(0,0,-1).applyQuaternion(camera.quaternion).multiplyScalar(radius*2));
+                }else{
+                    var half=T.MathUtils.degToRad(camera.fov/2),lim=Math.atan(Math.tan(half)*Math.min(camera.aspect,1));
+                    var dist=radius/Math.sin(lim)*1.15;
+                    camera.position.copy(center).add(new T.Vector3(...(dirs[view]||dirs.iso)).normalize().multiplyScalar(dist));
+                    controls.target.copy(center);
+                }
+                camera.near=Math.max(radius/10000,0.000001);camera.far=Math.max(radius*1000,camera.position.distanceTo(center)*10);
+                controls.minDistance=radius*0.02;controls.maxDistance=radius*100;
+                camera.updateProjectionMatrix();controls.update();
+            }
+            function apply(){
+                var useEnv=read('env')==='studio';
+                scene.environment=useEnv?env.texture:null;scene.environmentIntensity=Number(read('env-int'));
+                scene.background=useEnv&&read('sky')?env.texture:new T.Color(read('bg'));
+                scene.backgroundIntensity=Number(read('env-int'));
+                renderer.toneMapping=tones[read('tone')];renderer.toneMappingExposure=Math.pow(2,Number(read('ev')));
+                ambient.intensity=Number(read('ambient'));ambient.color.set(read('ambient-color'));
+                direct.intensity=Number(read('direct'));direct.color.set(read('direct-color'));
+                var a=T.MathUtils.degToRad(Number(read('azimuth'))),e=T.MathUtils.degToRad(Number(read('elevation')));
+                direct.position.copy(center).add(new T.Vector3(Math.cos(e)*Math.sin(a),Math.sin(e),Math.cos(e)*Math.cos(a)).multiplyScalar(radius*5));
+                direct.target.position.copy(center);
+                controls.autoRotate=read('auto');controls.screenSpacePanning=read('pan');
+                lights.forEach(function(o){o.light.visible=o.visible&&read('punctual');});
+                helpers.forEach(function(h){h.visible=read('skeleton');});if(grid){grid.visible=read('grid');}
+                original.forEach(function(v,m){
+                    if(v.wire!==undefined){m.wireframe=read('wire')||v.wire;}
+                    if(v.size!==undefined){m.size=Number(read('point'));m.sizeAttenuation=false;}
+                    if(v.rough!==undefined){m.roughness=read('material')?Number(read('rough')):v.rough;}
+                    if(v.metal!==undefined){m.metalness=read('material')?Number(read('metal')):v.metal;}
+                    m.needsUpdate=true;
+                });
+                camera.fov=Number(read('fov'));camera.updateProjectionMatrix();resize();
+            }
+            async function load(url,name){
+                var ticket=++request;
+                clear();report('Chargement avancé : '+name+'…');
+                try{
+                    var gltf=await loader.loadAsync(url);
+                    if(ticket!==request||disposed){disposeRoot(gltf.scene);return;}
+                    root=gltf.scene;scene.add(root);root.updateMatrixWorld(true);
+                    var box=new T.Box3().setFromObject(root),sphere=box.getBoundingSphere(new T.Sphere());
+                    center.copy(sphere.center);radius=Math.max(sphere.radius,0.0001);
+                    root.traverse(function(o){
+                        if(o.isLight){lights.push({light:o,visible:o.visible});}
+                        if(o.isSkinnedMesh){var h=new T.SkeletonHelper(o);helpers.push(h);}
+                        if(o.material){(Array.isArray(o.material)?o.material:[o.material]).forEach(function(m){original.set(m,{wire:m.wireframe,size:m.size,rough:m.roughness,metal:m.metalness});});}
+                    });
+                    helpers.forEach(function(h){scene.add(h);});
+                    grid=new T.GridHelper(radius*4,20,0x526475,0x8898a6);grid.position.set(center.x,box.isEmpty()?0:box.min.y,center.z);scene.add(grid);
+                    embedded=gltf.cameras||[];embedded.forEach(function(cam,i){if(!cam.isPerspectiveCamera){return;}var o=document.createElement('option');o.value='embedded-'+i;o.textContent=cam.name||'Caméra GLB '+(i+1);o.dataset.embedded='1';cameraSelect.append(o);});
+                    set('camera','iso');apply();resetCamera();
+                    var meshes=0,triangles=0;root.traverse(function(o){if(o.isMesh&&o.geometry){meshes++;var g=o.geometry;triangles+=(g.index?g.index.count:(g.attributes.position?g.attributes.position.count:0))/3;}});
+                    id('dga-stats').textContent=meshes+' maillage(s) · '+Math.round(triangles).toLocaleString('fr-FR')+' triangles';
+                    if(enabled){report(name+' — mode avancé.');}
+                }catch(e){if(ticket===request&&enabled){report('Lecture avancée impossible. Revenez au mode standard pour ce GLB.');}}
+            }
+            return {activate:activate,pause:pause,apply:apply,reset:resetCamera,load:load,clear:function(){request++;clear();},dispose:function(){disposed=true;request++;pause();clear();observer.disconnect();controls.dispose();env.dispose();draco.dispose();ktx.dispose();renderer.dispose();renderer.domElement.remove();}};
+        }
+        function getEngine(){
+            if(engine){return Promise.resolve(engine);}
+            if(!loading){loading=Promise.all([import('three'),import('three/addons/controls/OrbitControls.js'),import('three/addons/loaders/GLTFLoader.js'),import('three/addons/loaders/DRACOLoader.js'),import('three/addons/environments/RoomEnvironment.js'),import('three/addons/loaders/KTX2Loader.js'),import('three/addons/libs/meshopt_decoder.module.js')]).then(function(m){
+                engine=makeEngine(m[0],m[1].OrbitControls,m[2].GLTFLoader,m[3].DRACOLoader,m[4].RoomEnvironment,m[5].KTX2Loader,m[6].MeshoptDecoder);return engine;
+            }).catch(function(e){loading=null;throw e;});}
+            return loading;
+        }
+        async function start(){
+            if(!source){return;}
+            var token=++generation;enabled=true;viewport.classList.add('is-advanced');host.hidden=false;panel.hidden=false;
+            toggle.setAttribute('aria-pressed','true');toggle.textContent='Mode standard';report('Initialisation du moteur 3D…');
+            try{var e=await getEngine();if(token!==generation||!enabled){return;}e.activate();e.apply();e.load(source.url,source.name);}
+            catch(error){if(token===generation){stop();report('Moteur avancé indisponible. Vérifiez la connexion ou WebGL.');}}
+        }
+        function stop(){
+            generation++;enabled=false;if(engine){engine.pause();engine.clear();}
+            viewport.classList.remove('is-advanced');host.hidden=true;panel.hidden=true;toggle.setAttribute('aria-pressed','false');toggle.textContent='Réglages avancés';
+        }
+        viewport.addEventListener('dglb-source',function(e){
+            source=e.detail;toggle.disabled=!source;
+            if(!source){stop();}else if(enabled){start();}
+        });
+        toggle.addEventListener('click',function(){if(enabled){stop();if(source){report(source.name+' — mode standard.');}}else{start();}});
+        panel.addEventListener('input',function(e){
+            if(e.target.id==='dga-preset'){return;}
+            if(e.target.matches('input,select')){id('dga-preset').value='custom';outputs();if(engine&&enabled){engine.apply();if(e.target.id==='dga-camera'){engine.reset();}}}
+        });
+        function usePreset(values){Object.keys(defaults).forEach(function(k){set(k,Object.prototype.hasOwnProperty.call(values,k)?values[k]:defaults[k]);});outputs();if(engine&&enabled){engine.apply();engine.reset();}}
+        id('dga-preset').addEventListener('change',function(e){if(presets[e.target.value]){usePreset(presets[e.target.value]);}});
+        id('dga-default').addEventListener('click',function(){id('dga-preset').value='studio';usePreset({});});
+        id('dga-reset-camera').addEventListener('click',function(){if(engine){engine.reset();}});
+        window.addEventListener('pagehide',function(e){if(!e.persisted){stop();if(engine){engine.dispose();}}});
+        outputs();
     }());
     </script>
     <?php
