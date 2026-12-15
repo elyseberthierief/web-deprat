@@ -18,15 +18,12 @@ add_action( 'admin_enqueue_scripts', static function ( $hook ) {
 
 function deprat_admin_glb_manager_page() {
     if ( ! current_user_can( 'manage_options' ) ) { wp_die( 'Accès réservé à l’administration.' ); }
-    $search = isset( $_GET['s'] ) && is_string( $_GET['s'] ) ? sanitize_text_field( wp_unslash( $_GET['s'] ) ) : '';
-    $page = isset( $_GET['paged'] ) && is_scalar( $_GET['paged'] ) ? max( 1, absint( $_GET['paged'] ) ) : 1;
     $models = new WP_Query( array(
         'post_type' => 'attachment',
         'post_status' => 'inherit',
         'post_mime_type' => 'model/gltf-binary',
-        'posts_per_page' => 30,
-        'paged' => $page,
-        's' => $search,
+        'posts_per_page' => -1,
+        'no_found_rows' => true,
         'orderby' => 'date',
         'order' => 'DESC',
     ) );
@@ -65,12 +62,10 @@ function deprat_admin_glb_manager_page() {
             <section class="dglb-panel">
                 <h2>Bibliothèque GLB</h2>
                 <p>Modèles déjà importés dans les médias DEPRAT.</p>
-                <form method="get" action="<?php echo esc_url( admin_url( 'admin.php' ) ); ?>" class="dglb-search">
-                    <input type="hidden" name="page" value="deprat-glb-manager">
-                    <input type="search" name="s" aria-label="Rechercher un modèle" placeholder="Nom ou référence…" value="<?php echo esc_attr( $search ); ?>">
-                    <button class="button" type="submit">Rechercher</button>
-                </form>
-                <p><?php echo esc_html( number_format_i18n( $models->found_posts ) ); ?> modèle(s)</p>
+                <div class="dglb-search">
+                    <input type="search" id="dglb-search" aria-label="Rechercher un modèle" placeholder="Nom ou référence…">
+                </div>
+                <p id="dglb-count" aria-live="polite"><?php echo esc_html( number_format_i18n( $models->post_count ) ); ?> modèle(s)</p>
                 <div class="dglb-list">
                     <?php foreach ( $models->posts as $model ) :
                         $url = wp_get_attachment_url( $model->ID );
@@ -90,16 +85,11 @@ function deprat_admin_glb_manager_page() {
                         <p>Aucun fichier GLB trouvé.</p>
                     <?php endif; ?>
                 </div>
-                <?php if ( $models->max_num_pages > 1 ) : ?>
-                    <div class="tablenav-pages"><?php
-                        echo wp_kses_post( paginate_links( array(
-                            'base' => str_replace( '999999999', '%#%', esc_url_raw( add_query_arg( array(
-                                'page' => 'deprat-glb-manager', 's' => $search, 'paged' => 999999999,
-                            ), admin_url( 'admin.php' ) ) ) ),
-                            'format' => '', 'current' => $page, 'total' => $models->max_num_pages,
-                        ) ) );
-                    ?></div>
-                <?php endif; ?>
+                <div class="dglb-toolbar" id="dglb-pagination" hidden>
+                    <button class="button" type="button" id="dglb-prev">Précédent</button>
+                    <span id="dglb-page"></span>
+                    <button class="button" type="button" id="dglb-next">Suivant</button>
+                </div>
             </section>
         </div>
     </div>
@@ -123,6 +113,7 @@ function deprat_admin_glb_manager_page() {
     .dglb-search{display:flex;gap:6px;flex-wrap:wrap}
     .dglb-search input{flex:1;min-width:100px}
     .dglb-item{border-top:1px solid #e1e6eb;padding:12px 0;display:grid;gap:6px;overflow-wrap:anywhere}
+    .dglb-item[hidden],#dglb-pagination[hidden]{display:none}
     .dglb-item small{color:#596574}
     .dglb-item div{display:flex;gap:6px;flex-wrap:wrap}
     #dglb-viewport:fullscreen{display:flex;flex-direction:column;padding:12px;box-sizing:border-box}
@@ -138,6 +129,25 @@ function deprat_admin_glb_manager_page() {
             reset=document.getElementById('dglb-reset'), rotate=document.getElementById('dglb-rotate'),
             fullscreen=document.getElementById('dglb-fullscreen'), viewport=document.getElementById('dglb-viewport');
         var objectUrl='', name='', request=0;
+        var search=document.getElementById('dglb-search'), items=Array.from(document.querySelectorAll('.dglb-item')),
+            count=document.getElementById('dglb-count'), pagination=document.getElementById('dglb-pagination'),
+            previous=document.getElementById('dglb-prev'), next=document.getElementById('dglb-next'),
+            pageLabel=document.getElementById('dglb-page'), page=0, pageSize=30;
+        function filterModels(){
+            var term=search.value.trim().toLocaleLowerCase();
+            var matches=items.filter(function(item){return item.textContent.toLocaleLowerCase().includes(term);});
+            var pages=Math.max(1,Math.ceil(matches.length/pageSize));
+            page=Math.max(0,Math.min(page,pages-1));
+            items.forEach(function(item){item.hidden=true;});
+            matches.slice(page*pageSize,(page+1)*pageSize).forEach(function(item){item.hidden=false;});
+            count.textContent=matches.length+' modèle(s)';
+            pagination.hidden=pages<=1;previous.disabled=page===0;next.disabled=page>=pages-1;
+            pageLabel.textContent=(page+1)+' / '+pages;
+        }
+        search.addEventListener('input',function(){page=0;filterModels();});
+        previous.addEventListener('click',function(){page--;filterModels();});
+        next.addEventListener('click',function(){page++;filterModels();});
+        filterModels();
         function revoke(){ if(objectUrl){URL.revokeObjectURL(objectUrl);objectUrl='';} }
         function report(message){status.textContent=message;}
         function setSource(url,label,local){
