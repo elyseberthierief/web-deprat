@@ -3,6 +3,15 @@ set -eu
 wp="php /tmp/wp-cli.phar"
 wp_path="/tmp/deprat-wp"
 base="http://127.0.0.1:8099"
+# Fixture de test : imposer le thème classique attendu et ouvrir le catalogue.
+# WooCommerce récent peut activer le mode « bientôt disponible » à l’installation.
+if [ "$($wp option get stylesheet --path="$wp_path")" != "astra" ]; then
+    $wp theme install astra --version=4.14.3 --force --activate --path="$wp_path"
+fi
+test "$($wp option get stylesheet --path="$wp_path")" = "astra"
+$wp option update woocommerce_coming_soon no --path="$wp_path"
+$wp option update woocommerce_store_pages_only no --path="$wp_path"
+
 product_id="$($wp post list --post_type=product --name=tube-de-test --field=ID --path="$wp_path")"
 piece_id="$($wp post list --post_type=product --name=embout-deprat-de-test --field=ID --path="$wp_path")"
 test -n "$product_id"
@@ -49,6 +58,15 @@ for expected in "Fiche technique DEPRAT" "Acier galvanisé" "Mode de calcul" "Fi
     grep -Fq "$expected" /tmp/deprat-admin.html || { echo "Administration : élément manquant : $expected" >&2; exit 1; }
 done
 echo "Pages Astra de la boutique et de l’administration, et téléchargement du PDF vérifiés."
+# La visionneuse doit être réservée aux administrateurs et accessible dans le menu.
+glb_status="$(curl -sS -b /tmp/deprat-cookies -o /tmp/deprat-glb-admin.html -w '%{http_code}' "$base/wp-admin/admin.php?page=deprat-glb-manager")"
+test "$glb_status" = 200
+for expected in "Gestion GLB" "dglb-viewer" "dglb-file" "Bibliothèque GLB" "model-viewer.min.js"; do
+    grep -Fq "$expected" /tmp/deprat-glb-admin.html || { echo "Gestion GLB : élément manquant : $expected" >&2; exit 1; }
+done
+glb_guest="$(curl -sS -o /dev/null -w '%{http_code}' "$base/wp-admin/admin.php?page=deprat-glb-manager")"
+case "$glb_guest" in 302|403) ;; *) echo "Gestion GLB accessible sans connexion (HTTP $glb_guest)" >&2; exit 1;; esac
+echo "Gestion GLB : page administrateur et protection de la session vérifiées."
 node "$GITHUB_WORKSPACE/tests/product-admin-real-browser.js" "$product_id" "$piece_id"
 
 node "$GITHUB_WORKSPACE/tests/product-list-admin-real-browser.js" "$product_id" "$piece_id"
