@@ -74,6 +74,7 @@
         // Séparer les pages statiques WordPress des articles du blog.
         var pages=take(/menu-pages|edit\.php\?post_type=page(?:$|&)/);
         var media=take(/menu-media|\/upload\.php/);
+        var glb=take(/toplevel_page_deprat-glb-manager|admin\.php\?page=deprat-glb-manager/);
 
         // Les commandes sont généralement logées sous WooCommerce ;
         // nous reprenons les URL réelles au lieu de deviner un slug.
@@ -233,9 +234,10 @@
             {title:'Espace Page d’accueil',tone:'accueil',icon:'house',url:config.homeSlideUrl,children:homeChildren},
             {title:'Espace Articles',tone:'articles',icon:'newspaper',url:config.blogUrl,children:postChildren},
             {title:'Espace Pages',tone:'pages',icon:'files',url:config.pagesUrl,children:pageChildren},
-            {title:'Médias',tone:'medias',icon:'images',url:media?media.url:config.mediaUrl},
-            {title:'Réglages ADMINISTRATEUR',tone:'admin',icon:'lock',children:groupedAdminChildren}
+            {title:'Médias',tone:'medias',icon:'images',url:media?media.url:config.mediaUrl}
         );
+        if (glb) { groups.push({title:'Gestion GLB',tone:'glb',icon:'package',url:glb.url}); }
+        groups.push({title:'Réglages ADMINISTRATEUR',tone:'admin',icon:'lock',children:groupedAdminChildren});
 
         var svgPaths={
             refresh:'<path d="M20 7v5h-5M4 17v-5h5"/><path d="M5.5 9a7 7 0 0 1 12-2l2.5 5M18.5 15a7 7 0 0 1-12 2L4 12"/>',
